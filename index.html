@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#090e0c">
+<title>末日生存：废弃医院 3D</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080c0a;color:#eef4ef;font-family:system-ui,-apple-system,"Microsoft Yahei",sans-serif;touch-action:none}
+canvas{display:block;width:100%;height:100%}
+#hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 2px 4px #000}
+#stats{position:absolute;top:10px;left:10px;display:flex;gap:6px;flex-wrap:wrap;max-width:78%;font-size:12px;background:#07100edb;border:1px solid #62746b;border-radius:10px;padding:8px}
+.bar{display:inline-block;width:56px;height:7px;background:#37423b;border-radius:8px;overflow:hidden;vertical-align:middle;margin-left:3px}.fill{display:block;height:100%;background:#70c78b}
+#goal{position:absolute;right:10px;top:10px;text-align:right;font-size:12px;background:#07100edb;border:1px solid #62746b;border-radius:10px;padding:8px}
+#msg{position:absolute;top:20%;left:50%;transform:translateX(-50%);font-weight:700;color:#ffe6a5;text-align:center;width:90%}
+#cross{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:22px;color:#fff9}
+#joy{position:absolute;left:18px;bottom:22px;width:128px;height:128px;border-radius:50%;border:2px solid #d9eee455;background:#c9e2d322;pointer-events:auto}
+#nub{position:absolute;left:36px;top:36px;width:52px;height:52px;border-radius:50%;background:#c9e2d366;border:1px solid #eaffef88}
+#buttons{position:absolute;right:12px;bottom:20px;display:grid;grid-template-columns:repeat(2,62px);gap:8px;pointer-events:auto}
+button{border:1px solid #a4b8ac88;background:#15231edb;color:white;border-radius:50%;width:60px;height:60px;font-weight:700;font-size:12px;touch-action:none}
+button:active{background:#476a57}
+#hint{position:absolute;bottom:6px;left:50%;transform:translateX(-50%);font-size:10px;color:#c6d0ca;white-space:nowrap}
+.overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;text-align:center;background:linear-gradient(#07100edb,#050908f2);z-index:5}
+.card{max-width:440px;background:#0d1714;border:1px solid #61766a;border-radius:18px;padding:24px;box-shadow:0 20px 80px #000}
+h1{font-size:25px;margin:0 0 10px}p{font-size:14px;line-height:1.6;color:#c4d0c8}
+.action{width:auto;height:auto;border-radius:10px;padding:13px 24px;font-size:15px;background:#345c45}
+#end{display:none}
+</style>
+</head>
+<body>
+<div id="hud">
+ <div id="stats">
+  <span>生命 <b id="hpN">100</b><i class="bar"><i id="hp" class="fill"></i></i></span>
+  <span>体力 <b id="stN">100</b><i class="bar"><i id="st" class="fill" style="background:#d9c56b"></i></i></span>
+  <span>感染 <b id="infN">0%</b></span><span>物资 <b id="lootN">0/3</b></span>
+ </div>
+ <div id="goal">任务：搜集 3 份医疗物资<br>并返回急诊入口</div>
+ <div id="msg"></div><div id="cross">+</div>
+</div>
+<div id="joy"><div id="nub"></div></div>
+<div id="buttons">
+ <button id="sprint">冲刺</button><button id="search">搜寻</button>
+ <button id="crouch">蹲下</button><button id="map">提示</button>
+</div>
+<div id="hint">左侧摇杆移动 · 右侧拖动屏幕转向 · 桌面 WASD + 鼠标</div>
+<div id="start" class="overlay"><div class="card">
+ <h1>末日生存：废弃医院 3D</h1>
+ <p>真正的 WebGL 3D 第一人称探索原型。困难模式：普通感染者、奔跑者、爬行者、肌肉变异者会在医院中追踪你。</p>
+ <p>搜集 3 份医疗物资，再回到急诊入口。冲刺会消耗体力；蹲下可以降低被发现的概率。</p>
+ <button class="action" id="begin">进入医院</button>
+ <p style="font-size:11px">首次打开需要网络加载 Three.js 3D 引擎。</p>
+ </div></div>
+<div id="end" class="overlay"><div class="card"><h1 id="endTitle">生存结束</h1><p id="endText"></p><button class="action" onclick="location.reload()">重新开始</button></div></div>
+<script type="module">
+// Try several public CDNs. A failed first CDN must not silently leave the start button dead.
+let THREE;
+const threeCDNs = [
+  'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js',
+  'https://unpkg.com/three@0.160.0/build/three.module.js',
+  'https://esm.sh/three@0.160.0'
+];
+let loadError = null;
+for (const url of threeCDNs) {
+  try { THREE = await import(url); break; }
+  catch (err) { loadError = err; }
+}
+if (!THREE) {
+  const start = document.getElementById('start');
+  const card = start?.querySelector('.card');
+  if (card) {
+    const note = document.createElement('p');
+    note.style.color = '#ffb3a8';
+    note.textContent = '3D 引擎加载失败。请切换网络（Wi-Fi/移动数据）后刷新；也可以稍后重试。错误：' + (loadError?.message || '网络连接失败');
+    card.appendChild(note);
+    const btn = document.getElementById('begin');
+    if (btn) btn.textContent = '刷新后重试';
+    if (btn) btn.onclick = () => location.reload();
+  }
+  throw loadError || new Error('Three.js load failed');
+}
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x101916);scene.fog=new THREE.Fog(0x101916,8,27);
+const camera=new THREE.PerspectiveCamera(76,innerWidth/innerHeight,.08,70);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.8));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xb8c9c1,0x20251f,1.25));
+const lamp=new THREE.PointLight(0xffe5b2,28,14,1.5);lamp.position.set(0,3.1,0);camera.add(lamp);scene.add(camera);
+const mat=(c,rough=.9)=>new THREE.MeshStandardMaterial({color:c,roughness:rough});
+const wallMat=mat(0x68736b),floorMat=mat(0x333b36),ceilingMat=mat(0x242c28),doorMat=mat(0x4a514b),bloodMat=mat(0x512c2a);
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(34,34),floorMat);floor.rotation.x=-Math.PI/2;floor.position.y=0;floor.receiveShadow=true;scene.add(floor);
+const ceiling=new THREE.Mesh(new THREE.PlaneGeometry(34,34),ceilingMat);ceiling.rotation.x=Math.PI/2;ceiling.position.y=3.4;scene.add(ceiling);
+const walls=[];function block(x,z,w,d,h=3.4,m=wallMat){const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,h/2,z);o.castShadow=true;o.receiveShadow=true;scene.add(o);walls.push({x,z,w,d});return o}
+for(let i=-8;i<=8;i++){block(i,-8.5,1,1);block(i,8.5,1,1);block(-8.5,i,1,1);block(8.5,i,1,1)}
+// hospital corridors, rooms and partitions with deliberate door gaps
+[
+ [-5,-5,6,.5],[-1,-5,.5,6],[4,-5,.5,6],[6.2,-2,4,.5],
+ [-5,0,6,.5],[-2,3,.5,6],[2,1,6,.5],[5,4,.5,6],
+ [-5,5,5,.5],[0,6,.5,4],[4,6,5,.5],[-6,-2,.5,4]
+].forEach(a=>block(...a));
+function lampAt(x,z){let l=new THREE.PointLight(0xb9d9c5,8,7,2);l.position.set(x,3,z);scene.add(l);let fixture=new THREE.Mesh(new THREE.BoxGeometry(.7,.08,.22),mat(0x9aa99f));fixture.position.set(x,3.28,z);scene.add(fixture)}
+[[-5,-6],[0,-6],[5,-6],[-5,1],[0,2],[5,2],[-5,7],[5,7]].forEach(p=>lampAt(...p));
+function sign(text,x,z,color=0xd6dfd8){const c=document.createElement('canvas');c.width=512;c.height=128;const g=c.getContext('2d');g.fillStyle='#24332c';g.fillRect(0,0,512,128);g.fillStyle='#'+color.toString(16).padStart(6,'0');g.font='bold 54px sans-serif';g.textAlign='center';g.fillText(text,256,82);const t=new THREE.CanvasTexture(c);const s=new THREE.Mesh(new THREE.PlaneGeometry(2.5,.62),new THREE.MeshBasicMaterial({map:t}));s.position.set(x,2.35,z);s.rotation.y=z>0?Math.PI:0;scene.add(s)}
+sign('急诊入口',0,-8.0);sign('住院部',-5,-5.23);sign('放射科',5,-5.23);sign('手术室',5,5.73);
+const player={x:0,z:-6.6,yaw:0,hp:100,st:100,inf:0,loot:0,crouch:false};
+camera.position.set(player.x,1.65,player.z);
+const obstacles=walls;function blocked(x,z){return obstacles.some(b=>Math.abs(x-b.x)<b.w/2+.27&&Math.abs(z-b.z)<b.d/2+.27)}
+const zombieDefs=[
+ {name:'普通感染者',color:0x81917c,speed:.85,hp:2,range:7,damage:10,scale:1},
+ {name:'奔跑者',color:0x9e4f49,speed:1.65,hp:1,range:10,damage:15,scale:.94},
+ {name:'爬行者',color:0x71865d,speed:1.1,hp:2,range:5.5,damage:12,scale:.65},
+ {name:'肌肉变异者',color:0x65504a,speed:.62,hp:5,range:7,damage:23,scale:1.35}
+];
+function makeZombie(def,x,z){const group=new THREE.Group();const skin=mat(def.color),dark=mat(0x242b25),eye=mat(0xd8b8a0);const body=new THREE.Mesh(new THREE.CapsuleGeometry(.32*def.scale,.62*def.scale,4,8),skin);body.position.y=.82*def.scale;group.add(body);const head=new THREE.Mesh(new THREE.SphereGeometry(.25*def.scale,12,10),skin);head.position.y=1.42*def.scale;group.add(head);for(let s of [-1,1]){let e=new THREE.Mesh(new THREE.SphereGeometry(.045*def.scale,8,8),eye);e.position.set(s*.09*def.scale,1.45*def.scale,.21*def.scale);group.add(e);let arm=new THREE.Mesh(new THREE.CapsuleGeometry(.09*def.scale,.48*def.scale,3,6),skin);arm.position.set(s*.39*def.scale,.9*def.scale,.04);arm.rotation.z=s*.35;group.add(arm)}group.position.set(x,0,z);scene.add(group);return {...def,group,x,z,hp:def.hp,attack:0}}
+const zombies=[makeZombie(zombieDefs[0],-6,-2),makeZombie(zombieDefs[1],5,-1),makeZombie(zombieDefs[2],-4,5),makeZombie(zombieDefs[3],6,6)];
+const medMat=new THREE.MeshStandardMaterial({color:0xb7e3a1,emissive:0x294a25,emissiveIntensity:.7});
+const items=[[-5,-6.8],[-6,3],[6,7]].map(([x,z])=>{let g=new THREE.Group();let box=new THREE.Mesh(new THREE.BoxGeometry(.45,.32,.34),medMat);g.add(box);let cross=new THREE.Mesh(new THREE.BoxGeometry(.08,.23,.03),mat(0xf2f4e9));g.add(cross);let cross2=new THREE.Mesh(new THREE.BoxGeometry(.23,.08,.03),mat(0xf2f4e9));g.add(cross2);g.position.set(x,.42,z);scene.add(g);return {x,z,g}});
+let running=false,dead=false,last=performance.now(),messageT=0,move={x:0,y:0},sprinting=false,look=null,keys={};
+const $=id=>document.getElementById(id);function say(t){$('msg').textContent=t;messageT=2.5}
+function finish(win){if(dead)return;dead=true;running=false;$('end').style.display='flex';$('endTitle').textContent=win?'成功撤离！':'你被感染者击倒了';$('endText').textContent=win?'你带着医疗物资逃出了医院。':'收集到 '+player.loot+'/3 份医疗物资。'}
+function update(dt){let f=move.y+(keys.KeyW?1:0)-(keys.KeyS?1:0),side=move.x+(keys.KeyD?1:0)-(keys.KeyA?1:0);let fast=(sprinting||keys.ShiftLeft)&&player.st>0;let speed=(player.crouch?1.1:2.25)*(fast?1.55:1)*dt;if(fast&&(Math.abs(f)+Math.abs(side)>.1))player.st=Math.max(0,player.st-25*dt);else player.st=Math.min(100,player.st+12*dt);
+let dx=(Math.sin(player.yaw)*f+Math.cos(player.yaw)*side)*speed,dz=(-Math.cos(player.yaw)*f+Math.sin(player.yaw)*side)*speed;let nx=player.x+dx,nz=player.z+dz;if(!blocked(nx,player.z))player.x=nx;if(!blocked(player.x,nz))player.z=nz;
+camera.position.set(player.x,player.crouch?1.05:1.65,player.z);camera.rotation.order='YXZ';camera.rotation.y=player.yaw;
+for(const z of zombies){let dist=Math.hypot(player.x-z.x,player.z-z.z),visible=dist<z.range&&!player.crouch;if(visible){let ang=Math.atan2(player.x-z.x,player.z-z.z),vx=Math.sin(ang)*z.speed*dt,vz=Math.cos(ang)*z.speed*dt;if(!blocked(z.x+vx,z.z))z.x+=vx;if(!blocked(z.x,z.z+vz))z.z+=vz;z.group.position.set(z.x,0,z.z);z.group.lookAt(player.x,0,player.z);if(dist<.85){player.hp-=z.damage*dt;player.inf+=4*dt}}}
+if(player.inf>=100)player.hp-=4*dt;if(player.hp<=0)finish(false);
+for(let i=items.length-1;i>=0;i--){items[i].g.rotation.y+=dt;items[i].g.position.y=.42+Math.sin(performance.now()*.002+i)*.08}
+if(player.loot>=3&&Math.hypot(player.x,player.z+6.6)<1.5)finish(true);
+$('hpN').textContent=Math.max(0,Math.ceil(player.hp));$('stN').textContent=Math.ceil(player.st);$('infN').textContent=Math.floor(player.inf)+'%';$('lootN').textContent=player.loot+'/3';$('hp').style.width=Math.max(0,player.hp)+'%';$('st').style.width=player.st+'%';if(messageT>0){messageT-=dt;if(messageT<=0)$('msg').textContent=''}
+}
+function search(){let idx=items.findIndex(i=>Math.hypot(i.x-player.x,i.z-player.z)<1.5);if(idx>=0){scene.remove(items[idx].g);items.splice(idx,1);player.loot++;say('找到医疗物资！继续寻找。')}else say('附近没有医疗物资，请靠近绿色急救箱。')}
+function frame(now){if(!running)return;let dt=Math.min(.05,(now-last)/1000);last=now;update(dt);renderer.render(scene,camera);requestAnimationFrame(frame)}
+$('begin').onclick=()=>{$('start').style.display='none';running=true;last=performance.now();say('医院里有感染者。先搜集医疗物资！');requestAnimationFrame(frame)};
+$('search').onclick=search;$('crouch').onclick=()=>{player.crouch=!player.crouch;$('crouch').textContent=player.crouch?'站起':'蹲下';say(player.crouch?'你蹲下了。':'你站起来了。')};
+$('sprint').onpointerdown=()=>sprinting=true;$('sprint').onpointerup=$('sprint').onpointercancel=()=>sprinting=false;
+$('map').onclick=()=>say('提示：绿色急救箱是目标物资；收集 3 份后返回急诊入口。');
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyE')search()});addEventListener('keyup',e=>keys[e.code]=false);
+const joy=$('joy'),nub=$('nub');let joyOn=false;joy.addEventListener('pointerdown',e=>{joyOn=true;joy.setPointerCapture(e.pointerId);joyMove(e)});joy.addEventListener('pointermove',e=>{if(joyOn)joyMove(e)});function joyMove(e){let r=joy.getBoundingClientRect(),dx=e.clientX-r.left-r.width/2,dy=e.clientY-r.top-r.height/2,lim=r.width*.36,m=Math.hypot(dx,dy);if(m>lim){dx*=lim/m;dy*=lim/m}move.x=dx/lim;move.y=-dy/lim;nub.style.transform=`translate(${dx}px,${dy}px)`}function joyStop(){joyOn=false;move.x=move.y=0;nub.style.transform=''}joy.addEventListener('pointerup',joyStop);joy.addEventListener('pointercancel',joyStop);
+renderer.domElement.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'){renderer.domElement.requestPointerLock?.();look={x:e.clientX,y:e.clientY}}else if(e.clientX>innerWidth*.38)look={x:e.clientX,y:e.clientY}});
+addEventListener('mousemove',e=>{if(document.pointerLockElement===renderer.domElement){player.yaw-=e.movementX*.0025}else if(look){player.yaw-=(e.clientX-look.x)*.006;look={x:e.clientX,y:e.clientY}}});
+addEventListener('pointerup',()=>look=null);addEventListener('pointercancel',()=>look=null);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script>
+</body></html>
